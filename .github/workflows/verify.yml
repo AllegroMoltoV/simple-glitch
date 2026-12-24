@@ -16,9 +16,11 @@ jobs:
           persist-credentials: false
       - name: Build
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DSG_TESTS=ON
+          cmake -S . -B build -A x64 -DSG_TESTS=ON
+          if ($LASTEXITCODE) { throw 'CMake configuration failed' }
           cmake --build build --config Release --parallel 4
-          ctest --test-dir build -C Release --output-on-failure
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
       - name: Install into portable OBS
         run: |
           New-Item -ItemType Directory dist
@@ -44,7 +46,7 @@ jobs:
           python tests/measure.py results/baseline.txt results/sync.txt results/single.txt results/offset.txt
       - name: Show OBS diagnostics on failure
         if: failure()
-        run: Get-Content results/*.log -Tail 55
+        run: if (Test-Path results) { Get-Content results/*.log -Tail 55 }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: windows

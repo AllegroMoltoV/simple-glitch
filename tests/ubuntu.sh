@@ -7,13 +7,13 @@ DESTDIR=/tmp/package cmake --install /tmp/build
 mkdir -p /tmp/package/DEBIAN
 cat > /tmp/package/DEBIAN/control <<'EOF'
 Package: simple-glitch
-Version: 1.0.0
+Version: 1.0.1
 Architecture: amd64
 Maintainer: AllegroMoltoV
 Depends: obs-studio (>= 33.0.3), libqt6widgets6, libqt6svg6, qt6-svg-plugins
 Description: Simple Glitch filters and dock for OBS Studio
 EOF
-dpkg-deb --build --root-owner-group /tmp/package /out/simple-glitch-1.0.0-x86_64-linux-gnu.deb
+dpkg-deb --build --root-owner-group /tmp/package /out/simple-glitch-1.0.1-x86_64-linux-gnu.deb
 dpkg -i /out/*.deb
 ldconfig
 if [[ -f tests/launch.py ]]; then

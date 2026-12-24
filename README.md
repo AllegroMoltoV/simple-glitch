@@ -1,6 +1,6 @@
 # シンプルグリッチ / Simple Glitch
 
-OBS Studio のドックで映像と音声の[演出](docs/terms.md#ドックと操作)を設定し、グリッチを自動で発生させます。映像だけ、音声だけでも使えます。プラグインから外部へ通信しません。
+OBS Studio のドックで映像と音声の[演出](docs/terms.md#ドックと操作)を設定し、グリッチを自動で発生させます。映像だけ、音声だけでも使えます。
 
 [配信プラグイン倉庫くん](https://soko-kun.a11v.dev/plugins/allegromoltov/simple-glitch) / [Plugin Soko-kun](https://soko-kun.a11v.dev/plugins/allegromoltov/simple-glitch?lang=en)
 
@@ -27,8 +27,12 @@ ZIP を展開し、simple-glitch フォルダーを `C:\ProgramData\obs-studio\p
 
 ### Ubuntu 26.04 x86_64
 
-OBS Studio 33.0.3 の公式 deb 版で検証しました。公式 PPA（`ppa:obsproject/obs-studio`）から apt で導入する場合も、OBS Studio 33.0.3 以降が必要です。ダウンロードした deb のあるディレクトリで `sudo apt install ./simple-glitch-1.0.0-x86_64-linux-gnu.deb` を実行します。Flatpak 版の OBS は対象外です。
+OBS Studio 33.0.3 の公式 deb 版で検証しました。公式 PPA（`ppa:obsproject/obs-studio`）から apt で導入する場合も、OBS Studio 33.0.3 以降が必要です。ダウンロードした deb のあるディレクトリで `sudo apt install ./simple-glitch-1.0.1-x86_64-linux-gnu.deb` を実行します。Flatpak 版の OBS は対象外です。
+
+## データの扱い
+
+映像と音声を OBS 内で処理します。プラグインから外部へ通信しません。
 
 ## ライセンス
 
-[GPL-2.0-or-later](LICENSE)。ビルド設定は [obs-plugintemplate](https://github.com/obsproject/obs-plugintemplate) を基にしています。音声処理の参考は [Simple Glitch](https://github.com/AllegroMoltoV/simple-glitch-audio) です。ドックの SVG と映像効果はこのプラグイン用に作成しました。ドックのアイコンとシェーダーにも GPL-2.0-or-later を適用します。掲載用ロゴは音声版から再利用しています。音声版の[MITライセンス](data/LICENSE-MIT.txt)も同梱します。OBS と Qt を同梱しません。有料機能、有料サービスへの依存、商用利用を制限する同梱素材はありません。
+[GPL-2.0-or-later](LICENSE)。ビルド設定は [obs-plugintemplate](https://github.com/obsproject/obs-plugintemplate) を基にしています。音声処理の参考は [Simple Glitch](https://github.com/AllegroMoltoV/simple-glitch-audio) です。ドックの SVG と映像効果はこのプラグイン用に作成しました。ドックのアイコンとシェーダーにも GPL-2.0-or-later を適用します。掲載用ロゴにはドックのアイコンを PNG に変換して使っています。音声版の[MITライセンス](data/LICENSE-MIT.txt)も同梱します。OBS と Qt を同梱しません。有料機能、有料サービスへの依存、商用利用を制限する同梱素材はありません。

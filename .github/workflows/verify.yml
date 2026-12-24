@@ -1,0 +1,104 @@
+name: Build and verify
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DSG_TESTS=ON
+          cmake --build build --config Release --parallel 4
+          ctest --test-dir build -C Release --output-on-failure
+      - name: Install into portable OBS
+        run: |
+          New-Item -ItemType Directory dist
+          Invoke-WebRequest 'https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.0.3-Windows-x64.zip' -OutFile obs.zip
+          if ((Get-FileHash obs.zip).Hash -ne '18a68c325adbda6f6082d5281021a8d1e35a6432842800618e8690b71925c107') { throw 'Checksum mismatch' }
+          Expand-Archive obs.zip trial
+          New-Item -ItemType File trial/portable_mode
+          ./tests/package.ps1 -Root trial -Probe
+      - name: Exercise OBS dock and measure output
+        run: |
+          python -m pip install imageio-ffmpeg==0.6.0
+          $env:SG_FFMPEG = python -c "import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())"
+          python tests/launch.py trial results run
+          if ($LASTEXITCODE) { throw 'run' }
+          $env:SG_OUT = (Resolve-Path results).Path
+          $env:SG_RUN = 'restore'
+          $p = Start-Process -FilePath ./trial/bin/64bit/obs64.exe -WorkingDirectory ./trial/bin/64bit -ArgumentList '--portable','--multi','--disable-updater','--disable-shutdown-check' -PassThru
+          if (!$p.WaitForExit(65000) -or $p.ExitCode -or (Get-Content results/restore.txt -Tail 1) -ne 'PASS') { throw 'restore' }
+          foreach ($stage in 'baseline','sync','single','offset','all') {
+            python tests/launch.py trial results $stage
+            if ($LASTEXITCODE) { throw $stage }
+          }
+          python tests/measure.py results/baseline.txt results/sync.txt results/single.txt results/offset.txt
+      - name: Show OBS diagnostics on failure
+        if: failure()
+        run: Get-Content results/*.log -Tail 55
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows
+          path: dist/*.zip
+  ubuntu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run OBS in Ubuntu 26.04
+        run: |
+          mkdir dist
+          docker build -t sg-test tests
+          docker run --rm --network none -v "$PWD:/src:ro" -v "$PWD/dist:/out" sg-test bash tests/ubuntu.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ubuntu
+          path: dist/*.deb
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile only
+        run: |
+          cmake -S . -B build -G Xcode -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
+          cmake --build build --config Release
+  draft:
+    needs: [windows, ubuntu, macos]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          merge-multiple: true
+      - name: Check assets
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          sha256sum "simple-glitch-$version-windows-x64.zip" "simple-glitch-$version-x86_64-linux-gnu.deb" > SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-checksums: SHA256SUMS
+      - name: Create a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "シンプルグリッチ / Simple Glitch $GITHUB_REF_NAME" \
+            --notes-file SHA256SUMS *.zip *.deb

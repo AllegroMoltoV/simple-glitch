@@ -1,0 +1,10 @@
+{
+  "name": "シンプルグリッチ / Simple Glitch",
+  "os": [
+    "windows",
+    "linux"
+  ],
+  "paidFeatures": false,
+  "paidServices": [],
+  "restrictedAssets": false
+}

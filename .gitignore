@@ -1,0 +1,8 @@
+/.venv/
+/.deps/
+/build*/
+/dist/
+/cmake/.CMakeBuildNumber
+__pycache__/
+*.user
+*.lock.json

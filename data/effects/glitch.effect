@@ -1,0 +1,49 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float shift;
+uniform float blocks;
+uniform float split;
+uniform float levels;
+uniform float seed;
+sampler_state tex {
+    Filter = Linear;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
+struct VertData {
+    float4 pos : POSITION;
+    float2 uv : TEXCOORD0;
+};
+VertData VSDefault(VertData v)
+{
+    VertData o;
+    o.pos = mul(float4(v.pos.xyz, 1.0), ViewProj);
+    o.uv = v.uv;
+    return o;
+}
+float noise1(float n)
+{
+    return frac(sin(n * 15.71 + seed) * 731.37);
+}
+float4 PSGlitch(VertData v) : TARGET
+{
+    float2 uv = v.uv;
+    float stripe = noise1(floor(uv.y * 29.0));
+    float patch = noise1(floor(uv.x * 9.0) + 17.0 * floor(uv.y * 13.0));
+    uv.x += shift * (stripe - 0.5) * step(0.55, stripe);
+    uv.xy += blocks * float2(patch - 0.5, 0.47 - stripe) * step(0.78, patch);
+    float4 c = image.Sample(tex, uv);
+    if (split > 0.0) {
+        c.r = min(c.a, image.Sample(tex, uv + float2(split, 0.0)).r);
+        c.b = min(c.a, image.Sample(tex, uv - float2(split, 0.0)).b);
+    }
+    if (levels > 0.0)
+        c.rgb = floor(c.rgb / max(c.a, 0.0001) * levels + 0.5) * c.a / levels;
+    return c;
+}
+technique Draw {
+    pass {
+        vertex_shader = VSDefault(v);
+        pixel_shader = PSGlitch(v);
+    }
+}

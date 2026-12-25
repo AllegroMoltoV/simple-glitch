@@ -47,7 +47,7 @@ jobs:
       - name: Show OBS diagnostics on failure
         if: failure()
         run: if (Test-Path results) { Get-Content results/*.log -Tail 55 }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: windows
           path: dist/*.zip
@@ -62,7 +62,7 @@ jobs:
           mkdir dist
           docker build -t sg-test tests
           docker run --rm --network none -v "$PWD:/src:ro" -v "$PWD/dist:/out" sg-test bash tests/ubuntu.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ubuntu
           path: dist/*.deb

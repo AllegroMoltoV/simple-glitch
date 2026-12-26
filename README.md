@@ -2,6 +2,10 @@
 
 OBS Studio のドックで映像と音声の[演出](docs/terms.md#ドックと操作)を設定し、グリッチを自動で発生させます。映像だけ、音声だけでも使えます。
 
+![シンプルグリッチで映像にグリッチが発生する様子](.soko-kun/image.gif)
+
+[アバターの映像と声が同時に乱れる様子を YouTube で見る](https://youtu.be/nKv12yUaAhQ)
+
 [配信プラグイン倉庫くん](https://soko-kun.a11v.dev/plugins/allegromoltov/simple-glitch) / [Plugin Soko-kun](https://soko-kun.a11v.dev/plugins/allegromoltov/simple-glitch?lang=en)
 
 ## 初めて使うとき

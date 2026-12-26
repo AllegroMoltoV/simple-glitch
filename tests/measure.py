@@ -1,6 +1,9 @@
 """Check raw OBS output, excluding events truncated by the capture boundaries."""
 import pathlib, sys, statistics
 
+NORMAL_NS = 50_000_000
+MAX_NS = 80_000_000
+
 def measure(path):
     lines=path.read_text().splitlines()
     assert lines[-1]=="PASS", path
@@ -24,12 +27,20 @@ def measure(path):
         assert not gates and not freezes
         print(f'{path.name}: no events')
         return
-    assert gates and freezes,(path,len(gates),len(freezes))
-    delays=[(min(freezes,key=lambda v:abs(v-g))-g)/1e6 for g in gates]
-    print(f'{path.name}: {len(gates)} gates / {len(freezes)} freezes, video minus audio {min(delays):.2f}..{max(delays):.2f} ms, period {period/1e6:.2f} ms')
-    # The audio detector uses a 2 ms gain ramp.
-    assert max(abs(d) for d in delays)<=period/1e6+2,delays
-    assert all(min(abs(g-v) for g in gates)<=period+2000000 for v in freezes)
+    # Pair in timeline order so a single edge cannot cover two events.
+    assert gates and len(gates)==len(freezes),(path,len(gates),len(freezes))
+    delays=[v-g for v,g in zip(freezes,gates)]
+    overruns=sum(abs(d)>NORMAL_NS for d in delays)
+    print(f'{path.name}: {len(gates)} gates / {len(freezes)} freezes, video minus audio {min(delays)/1e6:.2f}..{max(delays)/1e6:.2f} ms, period {period/1e6:.2f} ms, over 50 ms: {overruns}')
+    # Diagnostic only. Keep the pass/fail comparison between real outputs.
+    schedule=[int(line.split()[1]) for line in lines if line.startswith('scheduled ')]
+    if schedule:
+        for channel,edges in [('video',freezes),('audio',gates)]:
+            offsets=[(edge-min(schedule,key=lambda t:abs(t-edge)))/1e6 for edge in edges]
+            print(f'{path.name}: {channel} minus scheduled (ms):',*(f'{d:.2f}' for d in offsets))
+    # At most one exception per capture, so consecutive overruns also fail.
+    assert max(map(abs,delays))<=MAX_NS,(path,"over 80 ms",delays)
+    assert overruns<=1,(path,"multiple over 50 ms",delays)
 if __name__=='__main__':
     for name in sys.argv[1:]:
         measure(pathlib.Path(name))

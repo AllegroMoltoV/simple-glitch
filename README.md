@@ -1,5 +1,7 @@
 # シンプルグリッチ / Simple Glitch
 
+[![a11v lab](https://a11v.dev/badge.svg)](https://a11v.dev/simple-glitch)
+
 OBS Studio のドックで映像と音声の[演出](docs/terms.md#ドックと操作)を設定し、グリッチを自動で発生させます。映像だけ、音声だけでも使えます。
 
 ![シンプルグリッチで映像にグリッチが発生する様子](.soko-kun/image.gif)
@@ -40,3 +42,9 @@ OBS Studio 33.0.3 の公式 deb 版で検証しました。公式 PPA（`ppa:obs
 ## ライセンス
 
 [GPL-2.0-or-later](LICENSE)。ビルド設定は [obs-plugintemplate](https://github.com/obsproject/obs-plugintemplate) を基にしています。音声処理の参考は [Simple Glitch](https://github.com/AllegroMoltoV/simple-glitch-audio) です。ドックの SVG と映像効果はこのプラグイン用に作成しました。ドックのアイコンとシェーダーにも GPL-2.0-or-later を適用します。掲載用ロゴにはドックのアイコンを PNG に変換して使っています。音声版の[MITライセンス](data/LICENSE-MIT.txt)も同梱します。OBS と Qt を同梱しません。有料機能、有料サービスへの依存、商用利用を制限する同梱素材はありません。
+
+<img src="https://raw.githubusercontent.com/AllegroMoltoV/a11v-dev/main/site/assets/logo-on-light.svg#gh-light-mode-only" alt="a11v lab" width="120"><img src="https://raw.githubusercontent.com/AllegroMoltoV/a11v-dev/main/site/assets/logo-on-dark.svg#gh-dark-mode-only" alt="a11v lab" width="120">
+
+by [a11v lab](https://a11v.dev/simple-glitch).
+
+a11v lab のロゴは、このリポジトリのライセンスの対象外です。 / The a11v lab logo is not covered by this repository's license.

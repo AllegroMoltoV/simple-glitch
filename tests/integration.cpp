@@ -23,6 +23,7 @@
 #include <mutex>
 #include <cmath>
 #include <cstring>
+#include "../src/filters.hpp"
 OBS_DECLARE_MODULE()
 static QString mode,folder;
 static QMainWindow *win;
@@ -79,6 +80,27 @@ static int filters(const char *name){
         if(strstr(obs_source_get_id(f),"simple_glitch")) ++*static_cast<int*>(p);
     },&n);
     obs_source_release(s);return n;
+}
+// Report the scheduled clock independently of the captured edges. The two
+// filters share a schedule, but OBS may retime a media source after filtering.
+static void traceSchedule(){
+    auto *source=obs_get_source_by_name("Pattern");
+    if(!source)return;
+    obs_source_enum_filters(source,[](obs_source_t*,obs_source_t *f,void*){
+        if(strcmp(obs_source_get_id(f),sg::videoId))return;
+        auto *d=obs_source_get_settings(f);
+        sg::Config c;
+        c.start=obs_data_get_int(d,"start");
+        c.rate=int(obs_data_get_int(d,"rate"));
+        c.regularity=int(obs_data_get_int(d,"regularity"));
+        c.seed=uint32_t(obs_data_get_int(d,"seed"));
+        obs_data_release(d);
+        const int64_t end=os_gettime_ns();
+        if(!c.start || c.rate<0 || c.rate>100 || c.regularity!=100)return;
+        for(int64_t t=c.start;t<=end;t=sg::event(c,t).next)
+            line("scheduled "+QByteArray::number(qlonglong(t)));
+    },nullptr);
+    obs_source_release(source);
 }
 template<class T> static T* find(const char *name){
     auto *v=dock->findChild<T*>(name);
@@ -183,6 +205,7 @@ static void run(){
     QTimer::singleShot(mode=="all"?18300:7500,win,[]{
         obs_remove_raw_video_callback(video,nullptr);
         obs_remove_raw_audio_callback(0,audio,nullptr);
+        if(mode=="sync"||mode=="single"||mode=="offset")traceSchedule();
         check(countV>45 && countA>60,"raw output");
         check(filters("Pattern")+filters("Reference")==((mode=="baseline")?0:2),"filter count");
         if(mode=="all"){

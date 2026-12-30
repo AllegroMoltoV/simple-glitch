@@ -4,7 +4,7 @@ P=pathlib.Path
 root,out,mode=P(sys.argv[1]).resolve(),P(sys.argv[2]).resolve(),sys.argv[3]
 win=os.name=="nt"
 demo=mode=="demo"
-assert mode in ("demo","run","restore","sync","single","offset","baseline","all")
+assert mode in ("demo","run","restore","sync","single","offset","baseline","all","group","group_restore","off_restore")
 if win:
     binary=root/"bin/64bit/obs64.exe"
     assert binary.exists() and (root/"portable_mode").exists()
@@ -22,7 +22,7 @@ def write(path,value):
     path.write_text(value if isinstance(value,str) else json.dumps(value,ensure_ascii=False),encoding="utf8")
 write(config/"global.ini","[General]\nEnableAutoUpdates=false\n"+("[Locations]\nConfiguration=../../config\nSceneCollections=../../config\nProfiles=../../config\nPluginManagerSettings=../../config\n" if win else ""))
 write(config/"plugin_config/obs-websocket/config.json",{"server_enabled":False})
-if mode!="restore":
+if mode not in ("restore","group_restore","off_restore"):
     write(config/"user.ini",f"""[General]
 Language=ja-JP
 FirstRun=true
@@ -85,7 +85,8 @@ RecEncoder=x264
         aud["muted"]=single
         if mode=="offset":aud["sync"]=100000000
     scene=src("Studio","scene",dict(items=[item(s,i+1) for i,s in enumerate(inputs)],id_counter=len(inputs)))
-    second=src("Studio 2","scene",dict(items=[item(vid,1)],id_counter=1))
+    shared=inputs if mode=="group" else [vid]
+    second=src("Studio 2","scene",dict(items=[item(s,i+1) for i,s in enumerate(shared)],id_counter=len(shared)))
     data=dict(name=name,current_scene="Studio",current_program_scene="Studio",sources=inputs+[scene,second],
               scene_order=[{"name":"Studio"},{"name":"Studio 2"}],modules={})
     if demo:
@@ -107,3 +108,19 @@ with log.open("wb") as f:
         lines=(out/(mode+".txt")).read_text()
         print(lines[-300:])
         assert "PASS" in lines and "FAIL" not in lines
+        if mode.startswith("group") or mode=="off_restore":
+            # Sample only the settled part of each scene, after fades and OBS buffering.
+            rows=[line.split() for line in lines.splitlines()]
+            for _,start,label,picture,sound in (r for r in rows if r[0]=="phase"):
+                def inside(t):
+                    return 1000000000 <= int(t)-int(start) < 2350000000
+                images=[r[2] for r in rows if r[0]=="v" and inside(r[1])]
+                blocks=[r[2] for r in rows if r[0]=="block" and inside(r[1])]
+                frozen=any(len(set(images[i:i+4]))==1 for i in range(len(images)-3))
+                print(label,len(set(images)),set(blocks),frozen)
+                assert len(images)>15 and len(blocks)>20 and "live" in blocks,label
+                assert ("silent" in blocks)==(sound=="gate"),label
+                if picture=="hidden":
+                    assert len(set(images))==1,label
+                else:
+                    assert len(set(images))>5 and frozen==(picture=="freeze"),label

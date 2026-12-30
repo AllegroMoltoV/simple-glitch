@@ -68,8 +68,9 @@ struct Input {
 };
 using Inputs=std::vector<Input>;
 static bool collect(void *ptr,obs_source_t *s){
-    if(obs_source_removed(s)||obs_source_get_type(s)!=OBS_SOURCE_TYPE_INPUT) return true;
-    auto flags=obs_source_get_output_flags(s);
+    const bool group=obs_source_is_group(s);
+    if(obs_source_removed(s)||(!group && obs_source_get_type(s)!=OBS_SOURCE_TYPE_INPUT)) return true;
+    auto flags=group?OBS_SOURCE_VIDEO:obs_source_get_output_flags(s);
     if(flags&(OBS_SOURCE_VIDEO|OBS_SOURCE_AUDIO))
         static_cast<Inputs*>(ptr)->push_back({obs_source_get_uuid(s),obs_source_get_name(s),flags});
     return true;
@@ -90,11 +91,13 @@ static void configure(obs_source_t *source,Set &s,int n,obs_source_t *filter){
     obs_data_set_int(d,"mask",s.conf.mask);
     obs_data_set_int(d,"start",s.conf.start);
     obs_data_set_int(d,"revision",s.revision);
+    if(n==1) obs_data_set_string(d,"video_uuid",s.source[0].toUtf8().constData());
     if(filter) obs_source_update(filter,d);
     else{
         QByteArray name="Simple Glitch · "+trS(n?"Audio":"Video").toUtf8();
         filter=obs_source_create(kind(n),name.constData(),d,nullptr);
         if(filter){
+            if(n==1) obs_source_update(filter,d);
             obs_source_filter_add(source,filter);
             s.attached[n]=obs_filter_get_parent(filter)==source;
             obs_source_release(filter);
@@ -183,7 +186,9 @@ public:
         Inputs list;
         obs_enum_sources(collect,&list);
         std::sort(list.begin(),list.end(),[](auto &a,auto &b){return a.name<b.name;});
-        if(list!=inputs){inputs=list;rebuild=true;}
+        const bool changed=list!=inputs;
+        if(changed){inputs=list;rebuild=true;}
+        bool detached=false;
         // Enumerate first. Never modify the OBS filter chain from its locked callback.
         for(const auto &i:inputs){
             auto source=obs_get_source_by_uuid(i.id.toUtf8().constData());
@@ -194,21 +199,24 @@ public:
                 Set *owner=nullptr;
                 for(auto *c:cards) if(c->s.source[n]==i.id){owner=&c->s;break;}
                 bool want=owner && owner->enabled && (owner->conf.mask&allowed(n));
-                bool found=false;
+                bool found=false,disabled=false;
                 for(auto f:filters){
                     if(strcmp(obs_source_get_id(f),kind(n)))continue;
                     auto d=obs_source_get_settings(f);
-                    if(want && !found && owner->id==obs_data_get_string(d,"set")){
-                        found=true;
-                        if(!obs_source_enabled(f)){
-                            owner->source[n].clear();want=false;rebuild=true;
-                            obs_source_filter_remove(source,f);
-                        }else if(owner->revision!=obs_data_get_int(d,"revision"))
+                    if(want && !found && !disabled && owner->id==obs_data_get_string(d,"set")){
+                        found=obs_source_enabled(f);
+                        disabled=!found;
+                        if(disabled)obs_source_filter_remove(source,f);
+                        else if(!owner->attached[n] || owner->revision!=obs_data_get_int(d,"revision")
+                                || (n==1 && changed && !owner->source[0].isEmpty()))
                             configure(source,*owner,n,f);
                     }else obs_source_filter_remove(source,f);
                     obs_data_release(d);
                 }
-                if(want && !found && owner->attached[n]){
+                if(want && !found && (disabled || owner->attached[n])){
+                    // Losing the video filter must never implicitly select audio-only mode.
+                    if(n==0 && !owner->source[1].isEmpty())owner->enabled=false;
+                    detached=true;
                     owner->source[n].clear();want=false;rebuild=true;
                 }
                 if(owner) owner->attached[n]=want&&found;
@@ -219,6 +227,11 @@ public:
         }
         for(auto *c:cards){if(rebuild)c->populate();c->refresh();}
         busy=false;
+        if(detached){
+            // The audio source may already have been visited in this pass.
+            sync(false);
+            obs_frontend_save();
+        }
     }
 };
 Card::Card(Dock *parent,Set model):dock(parent),s(model){
@@ -299,6 +312,8 @@ void Card::populate(){
     }
 }
 void Card::refresh(){
+    QSignalBlocker lock(toggle);
+    toggle->setChecked(s.enabled);
     toggle->setToolTip(s.name);toggle->setAccessibleName(s.name);
     toggle->setText(toggle->fontMetrics().elidedText(s.name,Qt::ElideRight,std::max(65,toggle->width()-27)));
     bool live=false,missing=false;

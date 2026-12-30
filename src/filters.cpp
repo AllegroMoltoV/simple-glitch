@@ -6,9 +6,22 @@
 #include <atomic>
 #include <cstring>
 namespace sg {
+struct FilterConfig:Config {
+    bool linked=false;
+    std::shared_ptr<obs_weak_source_t> video;
+    bool audible() const {
+        if(!linked)return true;
+        if(!video)return false;
+        auto source=obs_weak_source_get_source(video.get());
+        if(!source)return false;
+        bool active=!obs_source_removed(source) && obs_source_active(source);
+        obs_source_release(source);
+        return active;
+    }
+};
 struct Filter {
     obs_source_t *self;
-    std::shared_ptr<const Config> cfg;
+    std::shared_ptr<const FilterConfig> cfg,previous;
     Audio audio;
     int64_t correction=0, lastStamp=0, lastFrame=0;
     gs_effect_t *shader=nullptr;
@@ -24,21 +37,29 @@ struct Filter {
 static void update(void *ptr,obs_data_t *s)
 {
     auto f=static_cast<Filter*>(ptr);
-    Config c;
+    FilterConfig c;
+    const char *uuid=obs_data_get_string(s,"video_uuid");
+    if(*uuid){
+        c.linked=true;
+        if(auto source=obs_get_source_by_uuid(uuid)){
+            c.video.reset(obs_source_get_weak_source(source),obs_weak_source_release);
+            obs_source_release(source);
+        }
+    }
     c.mask=int(obs_data_get_int(s,"mask"))&All;
     c.start=obs_data_get_int(s,"start");
     c.seed=uint32_t(obs_data_get_int(s,"seed"));
     c.rate=std::clamp(int(obs_data_get_int(s,"rate")),0,100);
     c.regularity=std::clamp(int(obs_data_get_int(s,"regularity")),0,100);
     if(!c.start) c.mask=0;
-    std::atomic_store(&f->cfg,std::make_shared<const Config>(c));
+    std::atomic_store(&f->cfg,std::make_shared<const FilterConfig>(c));
 }
 static void *create(obs_data_t *s,obs_source_t *self)
 {
     auto *f=new Filter;
     f->self=self;
-    update(f,s);
     if(!strcmp(obs_source_get_id(self),videoId)){
+        update(f,s);
         char *path=obs_module_file("effects/glitch.effect");
         obs_enter_graphics();
         if(path) f->shader=gs_effect_create_from_file(path,nullptr);
@@ -46,6 +67,8 @@ static void *create(obs_data_t *s,obs_source_t *self)
         bfree(path);
         if(!f->shader) blog(LOG_ERROR,"[simple-glitch] Failed to load glitch.effect");
     }else{
+        // Saved filters can load before the scene collection and its targets.
+        f->cfg=std::make_shared<const FilterConfig>();
         auto *a=obs_get_audio();
         if(a) f->audio.prepare(int(audio_output_get_sample_rate(a)),int(audio_output_get_channels(a)));
     }
@@ -72,6 +95,14 @@ static obs_audio_data *process(void *p,obs_audio_data *a)
     if(std::abs(stamp-now)<2000*ms) f.correction=0;
     else if(!f.lastStamp || stamp<f.lastStamp || stamp-f.lastStamp>500*ms) f.correction=now-stamp;
     f.lastStamp=stamp;
+    if(!c->start || !c->audible()){
+        f.audio.reset();
+        return a;
+    }
+    if(f.previous!=c){
+        if(!f.previous || f.previous->video!=c->video)f.audio.reset();
+        f.previous=c;
+    }
     float *planes[MAX_AV_PLANES]{};
     for(int i=0;i<MAX_AV_PLANES;i++) planes[i]=reinterpret_cast<float*>(a->data[i]);
     f.audio.run(planes,int(a->frames),stamp+f.correction+obs_source_get_sync_offset(parent),*c);

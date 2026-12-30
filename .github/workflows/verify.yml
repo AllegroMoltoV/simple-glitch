@@ -39,7 +39,7 @@ jobs:
           $env:SG_RUN = 'restore'
           $p = Start-Process -FilePath ./trial/bin/64bit/obs64.exe -WorkingDirectory ./trial/bin/64bit -ArgumentList '--portable','--multi','--disable-updater','--disable-shutdown-check' -PassThru
           if (!$p.WaitForExit(65000) -or $p.ExitCode -or (Get-Content results/restore.txt -Tail 1) -ne 'PASS') { throw 'restore' }
-          foreach ($stage in 'baseline','sync','single','offset','all') {
+          foreach ($stage in 'baseline','sync','single','offset','all','group','group_restore','off_restore') {
             python tests/launch.py trial results $stage
             if ($LASTEXITCODE) { throw $stage }
           }

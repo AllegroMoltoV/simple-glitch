@@ -32,6 +32,7 @@ static QDockWidget *panel;
 static QFile result;
 static std::mutex m;
 static std::atomic<int> countV{}, countA{};
+static bool groupTest;
 static bool fail=false;
 static std::atomic<int> testIndex{-1};
 static std::atomic<int> frames[12]{};
@@ -60,6 +61,7 @@ static void video(void*,video_data *f){
 }
 static void audio(void*,size_t,audio_data *a){
     const float *buf=reinterpret_cast<float*>(a->data[0]);
+    if(groupTest)line("block "+QByteArray::number(qulonglong(a->timestamp))+(std::abs(buf[0])<0.01f?" silent":" live"));
     static bool silent=true;
     for(uint32_t i=0;i<a->frames;i++){
         bool b=std::abs(buf[i])<0.01f;
@@ -121,6 +123,145 @@ static void selectFx(int mask,bool accept=true){
     });
     find<QPushButton>("sgSettings")->click();
 }
+static void phase(const char *label){
+    line("phase "+QByteArray::number(qulonglong(os_gettime_ns()))+" "+label);
+}
+static void endGroup(){
+    obs_remove_raw_video_callback(video,nullptr);
+    obs_remove_raw_audio_callback(0,audio,nullptr);
+    obs_frontend_save();
+    finish();
+}
+static void detachVideo(obs_sceneitem_t *group,bool disable){
+    if(!check(group!=nullptr,"group present"))return;
+    auto *source=obs_sceneitem_get_source(group);
+    obs_source_t *filter=nullptr;
+    obs_source_enum_filters(source,[](obs_source_t*,obs_source_t *f,void *ptr){
+        if(!strcmp(obs_source_get_id(f),sg::videoId))
+            *static_cast<obs_source_t**>(ptr)=obs_source_get_ref(f);
+    },&filter);
+    if(!check(filter!=nullptr,"video filter present"))return;
+    if(disable)obs_source_set_enabled(filter,false);
+    else obs_source_filter_remove(source,filter);
+    obs_source_release(filter);
+}
+static void groupStep(int step){
+    auto *first=obs_get_source_by_name("Studio");
+    auto *second=obs_get_source_by_name("Studio 2");
+    auto *scene=obs_scene_from_source(second);
+    auto *v=find<QComboBox>("sgVideo");
+    auto *a=find<QComboBox>("sgAudio");
+    auto *toggle=find<QCheckBox>("sgEnable");
+    auto *group=obs_scene_find_source(scene,"Z Group");
+    auto *pattern=obs_scene_find_source(obs_scene_from_source(first),"Pattern");
+    bool done=false;
+    if(mode=="off_restore"){
+        if(step==0){
+            check(!toggle->isChecked() && filters("Reference")==0,"manual detach persisted");
+            phase("off moving live");
+        }else if(step==1){
+            v->setCurrentIndex(v->findText("Z Group"));
+            toggle->click();
+            phase("reenabled freeze gate");
+        }else if(step==2){
+            detachVideo(group,true);
+            phase("disabled moving live");
+        }else{
+            check(!toggle->isChecked() && filters("Reference")==0,"manual disable stops pair");
+            done=true;
+        }
+    }else if(mode=="group_restore"){
+        switch(step){
+        case 0:
+            check(group && v->currentText()=="Z Group" && filters("Z Group")==1,"group restored");
+            phase("restored freeze gate");break;
+        case 1:
+            if(group)obs_sceneitem_group_ungroup(group);
+            phase("ungrouped moving live");break;
+        case 2:{
+            auto *item=obs_scene_find_source(scene,"Pattern");
+            check(item && obs_scene_insert_group(scene,"Z Group",&item,1),"recreate group");
+            phase("recreated moving live");break;
+        }
+        case 3:
+            check(v->currentText()!="Z Group","missing group not retargeted");
+            v->setCurrentIndex(v->findText("Z Group"));
+            phase("reselected freeze gate");break;
+        case 4:
+            detachVideo(group,false);
+            phase("detached moving live");break;
+        case 5:
+            find<QSlider>("sgRate")->setValue(70);
+            check(!toggle->isChecked() && filters("Reference")==0,"manual detach stops pair");
+            phase("edited moving live");break;
+        default:done=true;
+        }
+    }else{
+        switch(step){
+        case 0:{
+            auto *item=obs_scene_find_source(scene,"Pattern");
+            check(item && obs_scene_insert_group(scene,"Z Group",&item,1),"create group");
+            break;
+        }
+        case 1:
+            check(v->findText("Z Group")>0 && a->findText("Z Group")<0 && v->findText("Studio")<0,"video groups only");
+            v->setCurrentIndex(v->findText("Z Group"));
+            check(filters("Pattern")==0 && filters("Z Group")==1,"group owns filter");
+            phase("direct moving live");break;
+        case 2:
+            obs_frontend_set_preview_program_mode(true);
+            obs_frontend_set_current_preview_scene(second);
+            phase("preview moving live");break;
+        case 3:{
+            auto *preview=obs_frontend_get_current_preview_scene();
+            check(preview==second,"preview selected");obs_source_release(preview);
+            obs_frontend_set_preview_program_mode(false);
+            obs_frontend_set_current_scene(second);
+            phase("group freeze gate");break;
+        }
+        case 4:
+            if(group)obs_sceneitem_set_visible(group,false);
+            phase("hidden-group hidden live");break;
+        case 5:
+            if(group)obs_sceneitem_set_visible(group,true);
+            phase("shown-group freeze gate");break;
+        case 6:
+            obs_frontend_set_current_scene(first);
+            phase("return moving live");break;
+        case 7:
+            v->setCurrentIndex(v->findText("Pattern"));
+            phase("input freeze gate");break;
+        case 8:
+            obs_sceneitem_set_visible(pattern,false);
+            phase("hidden-input hidden live");break;
+        case 9:
+            selectFx(256);
+            phase("hidden-no-visual hidden live");break;
+        case 10:
+            obs_sceneitem_set_visible(pattern,true);
+            phase("shown-no-visual moving gate");break;
+        case 11:
+            v->setCurrentIndex(0);
+            phase("audio-only moving gate");break;
+        case 12:
+            selectFx(258);
+            v->setCurrentIndex(v->findText("Z Group"));
+            obs_frontend_set_current_scene(second);
+            phase("before-save freeze gate");break;
+        default:done=true;
+        }
+    }
+    obs_source_release(first);obs_source_release(second);
+    if(done||fail)return endGroup();
+    QTimer::singleShot(2600,Qt::PreciseTimer,win,[step]{groupStep(step+1);});
+}
+static void captureOutput(){
+    video_scale_info vi{};vi.width=640;vi.height=360;vi.format=VIDEO_FORMAT_NV12;
+    vi.range=VIDEO_RANGE_PARTIAL;vi.colorspace=VIDEO_CS_709;
+    obs_add_raw_video_callback(&vi,video,nullptr);
+    audio_convert_info ai{48000,AUDIO_FORMAT_FLOAT_PLANAR,SPEAKERS_STEREO,false};
+    obs_add_raw_audio_callback(0,&ai,audio,nullptr);
+}
 static void run(){
     win=static_cast<QMainWindow*>(obs_frontend_get_main_window());
     dock=win->findChild<QWidget*>("sgDock");
@@ -133,6 +274,11 @@ static void run(){
         check(v && v->currentText()=="Pattern","source restored");
         check(filters("Pattern")==1&&filters("Reference")==1,"no duplicate filters");
         return finish();
+    }
+    if(groupTest && mode!="group"){
+        if(!check(dock->findChildren<QWidget*>("sgCard").size()==1,"one set restored"))return finish();
+        captureOutput();
+        return groupStep(0);
     }
     find<QPushButton>("sgAdd")->click();
     auto v=find<QComboBox>("sgVideo"),a=find<QComboBox>("sgAudio");
@@ -190,11 +336,8 @@ static void run(){
             obs_frontend_recording_stop();
         });
     }
-    video_scale_info vi{};vi.width=640;vi.height=360;vi.format=VIDEO_FORMAT_NV12;
-    vi.range=VIDEO_RANGE_PARTIAL;vi.colorspace=VIDEO_CS_709;
-    obs_add_raw_video_callback(&vi,video,nullptr);
-    audio_convert_info ai{48000,AUDIO_FORMAT_FLOAT_PLANAR,SPEAKERS_STEREO,false};
-    obs_add_raw_audio_callback(0,&ai,audio,nullptr);
+    captureOutput();
+    if(groupTest)return groupStep(0);
     QTimer::singleShot(750,win,[]{
         dock->grab().save(folder+"/dock.png");
         if(mode=="run"){
@@ -257,6 +400,7 @@ static void frontend(obs_frontend_event ev,void*){
 }
 bool obs_module_load(){
     mode=qEnvironmentVariable("SG_RUN");folder=qEnvironmentVariable("SG_OUT");
+    groupTest=mode.startsWith("group")||mode=="off_restore";
     if(mode.isEmpty()||mode=="demo"||folder.isEmpty())return false;
     result.setFileName(folder+"/"+mode+".txt");
     if(!result.open(QIODevice::WriteOnly|QIODevice::Truncate))return false;
